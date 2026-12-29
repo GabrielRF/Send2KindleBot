@@ -19,6 +19,7 @@ import premiumfunctions as premium
 import i18n
 import telebot
 import weasyprint
+from attachments import document_name
 from bs4 import BeautifulSoup
 from flask import Flask, request
 from weasyprint import CSS
@@ -104,10 +105,16 @@ def send_mail(data, subject, lang, file_name):
     msg_sent = send_message(
         data[1], f'{emoji} {i18n.t("bot.sendingfile", locale=lang)}', parse_mode="HTML",
     )
-    file_name = file_name.replace('\n', '')
-    msg = (f'{{"from":"{data[2]}", "to":"{data[3]}", "subject":"{subject}", '
-        f'"user_id":"{data[1]}", "file_url":"{data[7]}", "lang":"{lang}", '
-        f'"message_id":"{msg_sent.message_id}", "file_name":"{file_name}"}}')
+    msg = json.dumps({
+        "from": str(data[2]),
+        "to": str(data[3]),
+        "subject": subject,
+        "user_id": str(data[1]),
+        "file_url": data[7],
+        "lang": lang,
+        "message_id": str(msg_sent.message_id),
+        "file_name": file_name,
+    })
     rabbit.basic_publish(
         exchange='',
         routing_key=queue,
@@ -718,12 +725,7 @@ def get_file(message):
 
     if message.content_type == "document":
         file_size = message.document.file_size
-        try:
-            file_name = message.document.file_name.encode(
-                "ASCII", "ignore"
-            ).decode("ASCII")
-        except Exception as e:
-            raise(e)
+        file_name = document_name(message.document.file_name)
 
         if file_size > 20000000:
             send_message(
