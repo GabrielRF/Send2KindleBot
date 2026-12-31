@@ -18,8 +18,8 @@ import telebot
 import urllib.request
 import premiumfunctions as premium
 from ebooklib import epub
-from email import encoders
-from email.mime.base import MIMEBase
+from attachments import make_attachment
+from email import policy
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate
@@ -60,19 +60,15 @@ def send_message(chatid, text, parse_mode="HTML", disable_web_page_preview=True,
     except:
         pass
 
-def open_file(file_url, user_id, original_file_name):
+def open_file(file_url, user_id):
     if "api.telegram.org/file" not in file_url:
-        return f'{file_url}'
-    file_name, headers = urllib.request.urlretrieve(
-        file_url, f'files/{file_url.split("/")[-1]}'
+        return file_url
+    # Keep the user-supplied title out of the local filesystem.
+    file_name, _ = urllib.request.urlretrieve(
+        file_url, f'files/{user_id}_{file_url.split("/")[-1]}'
     )
+    return file_name
 
-    new_file_name = (
-        f'files/{os.path.splitext(original_file_name)[0]}.{file_name.split(".")[-1]}'
-    )
-    os.rename(file_name, new_file_name)
-
-    return new_file_name
 
 def convert_format(file_name_original, user_id):
     try:
@@ -155,7 +151,7 @@ def check_domain(email):
 def send_file(rbt, method, properties, data):
     rbt.basic_ack(delivery_tag=method.delivery_tag)
     data = json.loads(data)
-    msg = MIMEMultipart()
+    msg = MIMEMultipart(policy=policy.SMTP)
 
     try:
         bot.send_chat_action(data['user_id'], 'upload_document')
@@ -191,7 +187,7 @@ def send_file(rbt, method, properties, data):
         return
 
     try:
-        files = open_file(data['file_url'], data['user_id'], data['file_name'])
+        files = open_file(data['file_url'], data['user_id'])
         files = process_file(files, data['user_id'])
     except:
         send_message(
@@ -200,17 +196,10 @@ def send_file(rbt, method, properties, data):
         )
         return
 
-    part = MIMEBase("application", "octet-stream")
-    part.set_payload(open(files, "rb").read())
-    encoders.encode_base64(part)
-    part.add_header(
-        "Content-Disposition",
-        'attachment; filename="{0}"'.format(os.path.basename(files)),
-    )
-    msg.attach(part)
+    msg.attach(make_attachment(files, data['file_name']))
     smtp = smtplib.SMTP("127.0.0.1")
     try:
-        smtp.sendmail(msg['From'], msg['To'], msg.as_string())
+        smtp.sendmail(msg['From'], msg['To'], msg.as_string(maxheaderlen=None))
     except smtplib.SMTPSenderRefused:
         msg = send_message(
             data['user_id'],
